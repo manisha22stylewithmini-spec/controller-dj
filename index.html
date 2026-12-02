@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0c0d10">
+<title>FLX-W Web DJ Controller</title>
+<link rel="stylesheet" href="css/style.css?v=4">
+</head>
+<body>
+  <!-- ======= "software" screen (waveforms / library) ======= -->
+  <header id="screen">
+    <div class="dpanel" id="dp0" data-drop="0"></div>
+    <div id="center">
+      <div class="toolbar">
+        <label class="tbtn" title="Add audio files to My Music">+ ADD SONGS<input id="file" type="file" accept="audio/*" multiple hidden></label>
+        <button class="tbtn tog" data-set="quantize" title="Snap cues, loops & jumps to the beat grid">Q</button>
+        <button class="tbtn tog" data-set="vinyl" title="Jog top = scratch (VINYL) or pitch-bend (CDJ)">VINYL</button>
+        <button class="tbtn tog" data-set="haptics" title="Vibration feedback on supported devices">HAPTIC</button>
+        <button class="tbtn tog" data-set="splitCue" title="Split output: Left = Master, Right = Headphones">SPLIT CUE</button>
+        <button class="tbtn" id="midiBtn" title="Connect a MIDI controller (e.g. DDJ-FLX4) and map controls">MIDI</button>
+        <button class="tbtn" id="helpBtn" title="Keyboard & controls">?</button>
+      </div>
+      <div id="lib"></div>
+      <div id="fxdisp"><span class="fxn">ECHO</span><span class="fxb">1/2</span><span class="fxc">CH 1&amp;2</span><span class="fxo">OFF</span></div>
+    </div>
+    <div class="dpanel" id="dp1" data-drop="1"></div>
+  </header>
+  <div id="waves">
+    <canvas id="wv0" data-deck="0"></canvas>
+    <canvas id="wv1" data-deck="1"></canvas>
+  </div>
+
+  <!-- ======= hardware controller ======= -->
+  <main id="stage"><div id="rig"></div></main>
+
+  <div id="power">
+    <div class="pcard">
+      <div class="plogo">FLX&middot;W</div>
+      <div class="psub">2-CHANNEL WEB DJ CONTROLLER</div>
+      <button id="powerBtn"><span>&#x23FB;</span> POWER ON</button>
+      <p>Headphones recommended. Three original demo tracks are rendered on start-up &mdash; or drop your own audio files anywhere.</p>
+    </div>
+  </div>
+
+  <div id="help" hidden>
+    <div class="hcard">
+      <button class="hclose" id="helpClose">&times;</button>
+      <h2>How to play</h2>
+      <div class="hcols">
+        <div>
+          <h3>Mouse / touch</h3>
+          <ul>
+            <li><b>Knobs</b> – drag up/down, scroll wheel, double-click to reset</li>
+            <li><b>Faders</b> – drag; double-click tempo to reset to 0%</li>
+            <li><b>Jog top</b> – scratch (VINYL) &nbsp;·&nbsp; <b>Jog ring</b> – pitch bend / nudge</li>
+            <li><b>SHIFT + jog</b> – fast search</li>
+            <li><b>SHIFT</b> + any button – secondary function (grey label)</li>
+            <li>Multi-touch works: hold SHIFT and tap a pad</li>
+          </ul>
+          <h3>Pad modes</h3>
+          <ul>
+            <li>HOT CUE · <i>SHIFT</i> KEYBOARD</li>
+            <li>PAD FX1 · <i>SHIFT</i> PAD FX2</li>
+            <li>BEAT JUMP · <i>SHIFT</i> BEAT LOOP</li>
+            <li>SAMPLER · <i>SHIFT</i> SAMPLER 2</li>
+          </ul>
+        </div>
+        <div>
+          <h3>Keyboard</h3>
+          <table>
+            <tr><th></th><th>Deck 1</th><th>Deck 2</th></tr>
+            <tr><td>Play / Pause</td><td>X</td><td>,</td></tr>
+            <tr><td>Cue</td><td>Z</td><td>M</td></tr>
+            <tr><td>Beat Sync</td><td>C</td><td>.</td></tr>
+            <tr><td>Pads 1-4</td><td>Q W E R</td><td>U I O P</td></tr>
+            <tr><td>Pads 5-8</td><td>A S D F</td><td>J K L ;</td></tr>
+            <tr><td>Nudge − / +</td><td>1 / 2</td><td>9 / 0</td></tr>
+            <tr><td>4-Beat Loop</td><td>V</td><td>/</td></tr>
+            <tr><td>Load selected</td><td>[</td><td>]</td></tr>
+          </table>
+          <p>Hold <b>Shift</b> = SHIFT &nbsp;·&nbsp; <b>↑ / ↓</b> browse &nbsp;·&nbsp; <b>←/→</b> crossfader &nbsp;·&nbsp; <b>Space</b> Beat FX ON</p>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div id="midiPanel" hidden>
+    <div class="mp-head"><b>MIDI</b><button class="hclose" id="midiClose">&times;</button></div>
+    <div id="midiStatus"></div>
+    <div class="mp-row">
+      <button class="tbtn" id="midiEnable">ENABLE MIDI</button>
+      <button class="tbtn" id="midiLearn">LEARN</button>
+      <button class="tbtn" id="midiClear" hidden>CLEAR BINDING</button>
+    </div>
+    <div id="midiArmed"></div>
+    <div class="mp-row">
+      <button class="tbtn" id="midiReset" title="Restore the built-in DDJ-FLX4 map">DEFAULT FLX4 MAP</button>
+      <button class="tbtn" id="midiExport">EXPORT</button>
+      <label class="tbtn">IMPORT<input id="midiImportFile" type="file" accept="application/json,.json" hidden></label>
+    </div>
+    <pre id="midiLog"></pre>
+  </div>
+  <div id="picker" hidden>
+    <div class="pk-head">
+      <span class="pk-title"><b>Load to Channel <span id="pkDeck">1</span></b></span>
+      <span id="pkCount"></span>
+      <button class="hclose" id="pkClose" title="Close">&times;</button>
+    </div>
+    <input id="pkSearch" type="search" placeholder="Search title, artist, BPM or key…" autocomplete="off">
+    <div id="pkTabs"><button data-f="all">ALL</button><button data-f="demo">DEMO SONGS</button><button data-f="mine">MY MUSIC</button></div>
+    <div id="pkList"></div>
+    <div class="pk-foot">
+      <label class="tbtn">&#128194; OPEN FILE<input id="pkFile" type="file" accept="audio/*" hidden></label>
+      <label class="tbtn">&#128193; ADD FOLDER<input id="pkFolder" type="file" webkitdirectory multiple hidden></label>
+      <span>Songs you add are saved in this browser.</span>
+    </div>
+  </div>
+  <div id="toast"></div>
+
+<script src="js/engine.js?v=4"></script>
+<script src="js/synth.js?v=4"></script>
+<script src="js/app.js?v=4"></script>
+<script src="js/library.js?v=4"></script>
+<script src="js/midi.js?v=4"></script>
+<script>MIDI.init(); Picker.init();</script>
+</body>
+</html>
