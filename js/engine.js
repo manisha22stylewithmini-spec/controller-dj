@@ -17,7 +17,7 @@ class DeckProcessor extends AudioWorkletProcessor {
     this.pos = 0; this.rate = 1; this.cur = 0; this.playing = false; this.slew = 0.0045;
     this.scratch = false; this.target = 0; this.bend = 0;
     this.loopOn = false; this.li = 0; this.lo = 0;
-    this.kl = false; this.G = 2048; this.gp = [0, 1024]; this.gs = [0, 0]; this.gActive = false;
+    this.kl = false; this.pitch = 1; this.G = 2048; this.gp = [0, 1024]; this.gs = [0, 0]; this.gActive = false;
     this.n = 0;
     this.port.onmessage = (e) => this.msg(e.data);
   }
@@ -33,6 +33,7 @@ class DeckProcessor extends AudioWorkletProcessor {
       case 'rate': this.rate = m.v; break;
       case 'bend': this.bend = m.v; break;
       case 'keylock': this.kl = m.on; break;
+      case 'pitch': this.pitch = m.v; this.gActive = false; break;
       case 'impulse': this.cur = m.v; break;
       case 'scratch': this.scratch = m.on; this.target = this.pos; break;
       case 'scratchMove': this.target += m.d; break;
@@ -70,15 +71,18 @@ class DeckProcessor extends AudioWorkletProcessor {
         if (this.playing) { this.playing = false; this.port.postMessage({ t: 'end' }); }
       }
       this.pos = p;
-      const useKL = this.kl && !this.scratch && this.playing && this.cur > 0.25 && Math.abs(this.cur - 1) > 0.002;
+      // grain read speed: 1x with key lock (MASTER TEMPO), else follows tempo; KEYBOARD
+      // mode multiplies it so the key changes while the tempo stays the same
+      const rs = (this.kl ? 1 : this.cur) * this.pitch;
+      const useKL = !this.scratch && this.playing && this.cur > 0.25 && Math.abs(rs - this.cur) > 0.002;
       if (useKL) {
-        // two overlapping Hann grains read at 1x while the timeline moves at 'cur'
-        if (!this.gActive) { this.gActive = true; this.gp[0] = 0; this.gs[0] = p; this.gp[1] = G / 2; this.gs[1] = p - G / 2; }
+        // two overlapping Hann grains read at 'rs' while the timeline moves at 'cur'
+        if (!this.gActive) { this.gActive = true; this.gp[0] = 0; this.gs[0] = p; this.gp[1] = G / 2; this.gs[1] = p - (G / 2) * rs; }
         let a = 0, b = 0;
         for (let h = 0; h < 2; h++) {
           const ph = this.gp[h];
           const w = Math.sin(Math.PI * ph / G), ww = w * w;
-          const q = this.gs[h] + ph;
+          const q = this.gs[h] + ph * rs;
           a += this.rd(L, q) * ww; b += this.rd(R, q) * ww;
           if (++this.gp[h] >= G) { this.gp[h] = 0; this.gs[h] = p; }
         }
@@ -487,6 +491,7 @@ class Deck {
     this.loop = { in: 0, out: 0, on: false, set: false, beats: 0, pendingIn: false };
     this.send({ t: 'loop', on: false });
     this.pitchMul = 1;
+    this.setKey(0);
     this.applyRate();
     this.seek(this.cue);
   }
@@ -495,6 +500,7 @@ class Deck {
   baseRate() { return 1 + this.pitch() / 100; }
   rate() { return this.baseRate() * this.pitchMul * this.smartMul; }
   bpm() { return this.track ? this.track.bpm * this.rate() : 0; }
+  setKey(semi) { this.keySemi = semi; this.send({ t: 'pitch', v: Math.pow(2, semi / 12) }); }
   applyRate() { this.send({ t: 'rate', v: this.rate() }); this.send({ t: 'keylock', on: this.mt }); }
 
   play() {

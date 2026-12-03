@@ -479,7 +479,7 @@ const UI = {
 const C = {
   shiftD: [false, false], kb: false, masterSel: null,
   cueHeld: [false, false], playLatch: [false, false], hotHeld: [null, null], hotPreview: [false, false],
-  padHeld: [new Set(), new Set()], slip: [null, null], padMode: ['hotcue', 'hotcue'], bendKey: [0, 0],
+  padHeld: [new Set(), new Set()], lastLoad: [0, 0], slip: [null, null], padMode: ['hotcue', 'hotcue'], bendKey: [0, 0],
 
   sh(d) { return this.kb || (d == null ? this.shiftD[0] || this.shiftD[1] : this.shiftD[d]); },
 
@@ -532,7 +532,12 @@ const C = {
         if (D.loop.on) D.exitLoop(); else D.autoLoop(4);
         break;
       case 'callPrev': case 'callNext': this.call(d, act === 'callNext', sh); break;
-      case 'load': this.load(d, sh); break;
+      case 'load': {
+        const now = performance.now(), dbl = now - (this.lastLoad[d] || 0) < 400;
+        this.lastLoad[d] = dbl ? 0 : now;
+        this.load(d, sh || dbl);
+        break;
+      }
       case 'hpcue': D.k.hpcue = !D.k.hpcue; D.applyMix(); if (!Engine.splitCue && D.k.hpcue) UI.toast('Tip: enable SPLIT CUE to hear headphone cue on the right channel'); break;
       case 'mcue': Engine.masterCueOn = !Engine.masterCueOn; Engine.setMasterCue(Engine.masterCueOn); break;
       case 'smartcfx': Engine.smartCfx = !Engine.smartCfx; Engine.decks.forEach((x) => x.applyMix()); UI.toast('SMART CFX ' + (Engine.smartCfx ? 'ON — CFX adds resonance + echo' : 'OFF')); break;
@@ -618,7 +623,7 @@ const C = {
   },
   setMode(d, m) {
     const D = Engine.decks[d];
-    if (this.padMode[d] === 'keyboard' && m !== 'keyboard') { D.pitchMul = 1; D.applyRate(); }
+    if (this.padMode[d] === 'keyboard' && m !== 'keyboard') D.setKey(0);
     this.padMode[d] = m;
     UI.padLabels(d);
   },
@@ -642,7 +647,7 @@ const C = {
       case 'keyboard': {
         if (!D.track || !down) return;
         const base = D.hot[0] != null ? D.hot[0] : D.cue;
-        D.pitchMul = Math.pow(2, KEYS[n] / 12); D.applyRate();
+        D.setKey(KEYS[n]);
         D.seek(base); if (!D.playing) D.play();
         break;
       }
@@ -1032,7 +1037,7 @@ function updateDeck(d) {
     setText(P.ttl, D.track.title); setText(P.art, D.track.artist);
     setText(P.bpm, D.bpm().toFixed(1));
     const pt = (D.rate() - 1) * 100;
-    setText(P.pit, (pt >= 0 ? '+' : '') + pt.toFixed(2) + '%');
+    setText(P.pit, (pt >= 0 ? '+' : '') + pt.toFixed(2) + '%' + (D.keySemi ? `  KEY ${D.keySemi > 0 ? '+' : ''}${D.keySemi}` : ''));
     setText(P.time, fmt(pos));
     setText(P.remain, '-' + fmt(D.track.duration - pos));
     P.remain.style.visibility = D.track.duration - pos < 30 && D.playing && !blinkOn ? 'hidden' : 'visible';
