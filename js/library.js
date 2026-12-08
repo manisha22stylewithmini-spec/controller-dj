@@ -187,6 +187,7 @@ const Picker = {
     });
     $$('#pkTabs button').forEach((b) => b.addEventListener('click', () => { this.filter = b.dataset.f; this.sel = 0; this.render(); }));
     $('#pkFile').addEventListener('change', (e) => { const d = this.deck; addFiles([...e.target.files], d); e.target.value = ''; this.close(); });
+    $('#pkSpotify').addEventListener('click', () => { this.filter = 'spotify'; this.render(); });
     $('#pkFolder').addEventListener('change', (e) => { addFiles([...e.target.files], null); e.target.value = ''; this.filter = 'mine'; this.render(); });
     $('#pkList').addEventListener('click', (e) => {
       const row = e.target.closest('[data-id]');
@@ -236,6 +237,8 @@ const Picker = {
     const el = $('#picker');
     if (!el || el.hidden) return;
     $$('#pkTabs button').forEach((b) => b.classList.toggle('on', b.dataset.f === this.filter));
+    $('#pkSearch').placeholder = this.filter === 'spotify' ? 'Search Spotify playlists or songs…' : 'Search title, artist, BPM or key…';
+    if (this.filter === 'spotify') { this.rows = []; Spotify.render(); return; }
     const q = this.q;
     this.rows = UI.tracks.filter((t) =>
       (this.filter === 'all' || (this.filter === 'demo' ? t.kind === 'demo' : t.kind === 'file')) &&

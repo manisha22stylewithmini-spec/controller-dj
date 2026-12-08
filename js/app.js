@@ -360,9 +360,8 @@ const UI = {
         return f.orient === 'v' ? 1 - (e.clientY - r.top) / r.height : (e.clientX - r.left) / r.width;
       };
       f.el.addEventListener('pointerdown', (e) => {
+        // like a real fader: grab it and slide; the cap never jumps to where you clicked
         e.preventDefault(); f.el.setPointerCapture(e.pointerId);
-        const onCap = e.target === f.cap;
-        if (!onCap) this.setFader(key, valAt(e));
         st = { off: f.v - valAt(e) };
         this.haptic(5);
       });
@@ -790,23 +789,23 @@ function drawJog(d) {
   g.clearRect(0, 0, cv.width, cv.height);
   g.save(); g.translate(c, c); g.rotate(UI.jogAngle[d]); g.drawImage(L.ring, -c, -c); g.restore();
   g.drawImage(L.plate, 0, 0);
-  if (UI.jogTouch[d]) { g.fillStyle = 'rgba(242,132,29,.08)'; g.beginPath(); g.arc(c, c, L.P, 0, 7); g.fill(); }
+  if (UI.jogTouch[d]) { g.fillStyle = 'rgba(143,168,194,.08)'; g.beginPath(); g.arc(c, c, L.P, 0, 7); g.fill(); }
   if (!D || !D.track) return;
   const pos = D.pos();
   // beat pulse around the centre cap
   if (D.playing) {
     const ph = D.phase(pos);
-    g.strokeStyle = `rgba(242,132,29,${(1 - ph) * 0.85})`; g.lineWidth = 8;
+    g.strokeStyle = `rgba(143,168,194,${(1 - ph) * 0.85})`; g.lineWidth = 8;
     g.beginPath(); g.arc(c, c, L.P * 0.27, 0, 7); g.stroke();
   }
   // position marker (one revolution = 1.8 s)
   const a = (pos / SPIN_SEC) * Math.PI * 2 - Math.PI / 2;
-  g.strokeStyle = '#f2841d'; g.lineCap = 'round'; g.lineWidth = 12;
+  g.strokeStyle = '#8fa8c2'; g.lineCap = 'round'; g.lineWidth = 12;
   g.beginPath(); g.moveTo(c + Math.cos(a) * L.P * 0.4, c + Math.sin(a) * L.P * 0.4); g.lineTo(c + Math.cos(a) * L.P * 0.9, c + Math.sin(a) * L.P * 0.9); g.stroke();
   // loop / end-of-track warning ring
   const remain = D.track.duration - pos;
   if (D.loop.on || (remain < 30 && D.playing && Math.floor(remain * 2) % 2 === 0)) {
-    g.strokeStyle = D.loop.on ? 'rgba(242,132,29,.55)' : 'rgba(255,60,48,.6)'; g.lineWidth = 6;
+    g.strokeStyle = D.loop.on ? 'rgba(143,168,194,.55)' : 'rgba(255,60,48,.6)'; g.lineWidth = 6;
     g.beginPath(); g.arc(c, c, L.P - 4, 0, 7); g.stroke();
   }
 }
@@ -833,14 +832,30 @@ function jogTouchSet(d, on) {
 }
 
 function bindJog(el, d) {
-  let st = null;
+  let st = null, coast = 0;
+  const stopCoast = () => { if (coast) { cancelAnimationFrame(coast); coast = 0; const D = Engine.decks[d]; if (D) D.send({ t: 'bend', v: 0 }); } };
+  // a real jog wheel keeps turning for a moment after you flick it
+  const startCoast = (mode, vel) => {
+    let last = performance.now();
+    const step = (now) => {
+      const dt = Math.min(40, now - last); last = now;
+      vel *= Math.pow(0.9, dt / 16.7); // friction
+      if (Math.abs(vel) < 0.0006) { coast = 0; const D = Engine.decks[d]; if (D && mode === 'bend') D.send({ t: 'bend', v: 0 }); return; }
+      const da = vel * dt;
+      UI.jogAngle[d] += da;
+      jogApply(d, mode, da, dt);
+      coast = requestAnimationFrame(step);
+    };
+    coast = requestAnimationFrame(step);
+  };
   el.addEventListener('pointerdown', (e) => {
     e.preventDefault();
+    stopCoast();
     el.setPointerCapture(e.pointerId);
     const r = el.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
     const rad = Math.hypot(e.clientX - cx, e.clientY - cy) / (r.width / 2);
     const D = Engine.decks[d];
-    st = { id: e.pointerId, cx, cy, a: Math.atan2(e.clientY - cy, e.clientX - cx), t: performance.now(), acc: 0 };
+    st = { id: e.pointerId, cx, cy, a: Math.atan2(e.clientY - cy, e.clientX - cx), t: performance.now(), acc: 0, vel: 0 };
     if (C.sh(d)) st.mode = 'search';
     else if (rad < 0.74 && UI.settings.vinyl) { st.mode = 'scratch'; if (D) D.send({ t: 'scratch', on: true }); UI.jogTouch[d] = true; el.classList.add('touch'); UI.haptic(6); }
     else st.mode = 'bend';
@@ -852,6 +867,7 @@ function bindJog(el, d) {
     if (da > Math.PI) da -= 2 * Math.PI; if (da < -Math.PI) da += 2 * Math.PI;
     st.a = a;
     const now = performance.now(), dt = Math.max(4, now - st.t); st.t = now;
+    st.vel = st.vel * 0.6 + (da / dt) * 0.4; // rad per ms, smoothed
     UI.jogAngle[d] += da;
     st.acc += Math.abs(da);
     if (st.acc > Math.PI / 12) { st.acc = 0; UI.haptic(3); }
@@ -861,8 +877,11 @@ function bindJog(el, d) {
     if (!st || e.pointerId !== st.id) return;
     const D = Engine.decks[d];
     if (st.mode === 'scratch' && D) D.send({ t: 'scratch', on: false });
-    if (st.mode === 'bend' && D) D.send({ t: 'bend', v: 0 });
+    // released while still moving (and the hand left the top plate) → wheel coasts
+    const moving = performance.now() - st.t < 60 && Math.abs(st.vel) > 0.004;
+    if (st.mode === 'bend' && D && !moving) D.send({ t: 'bend', v: 0 });
     UI.jogTouch[d] = false; el.classList.remove('touch');
+    if (moving && st.mode !== 'scratch' && e.type === 'pointerup') startCoast(st.mode, st.vel);
     st = null;
   };
   el.addEventListener('pointerup', end);
@@ -892,12 +911,12 @@ function drawWave(d) {
   const inv = 1 / a.peak;
   // loop region
   if (D.loop.on || D.loop.set) {
-    g.fillStyle = D.loop.on ? 'rgba(242,132,29,.22)' : 'rgba(150,150,150,.12)';
+    g.fillStyle = D.loop.on ? 'rgba(143,168,194,.22)' : 'rgba(150,150,150,.12)';
     g.fillRect((D.loop.in - t0) * pps, 0, (D.loop.out - D.loop.in) * pps, H);
   } else if (D.loop.pendingIn) {
-    g.fillStyle = 'rgba(242,132,29,.15)'; const x = (D.loop.in - t0) * pps; g.fillRect(x, 0, W / 2 - x, H);
+    g.fillStyle = 'rgba(143,168,194,.15)'; const x = (D.loop.in - t0) * pps; g.fillRect(x, 0, W / 2 - x, H);
   }
-  const bands = [[a.low, '#2c6dff', 0.95], [a.mid, '#ffa53a', 0.8], [a.high, '#ffffff', 0.55]];
+  const bands = [[a.low, '#2c6dff', 0.95], [a.mid, '#9fb4cc', 0.8], [a.high, '#ffffff', 0.55]];
   for (const [arr, col, sc] of bands) {
     g.fillStyle = col; g.beginPath();
     for (let x = 0; x < W; x += step) {
@@ -927,7 +946,7 @@ function drawWave(d) {
     if (label) { g.font = `bold ${9 * s}px sans-serif`; g.fillText(label, x + 6 * s, 10 * s); }
   };
   D.mem.forEach((t) => mark(t, '#ff3b30', false));
-  mark(D.cue, '#ff9b3d', false);
+  mark(D.cue, '#b4c7db', false);
   D.hot.forEach((t, i) => t != null && mark(t, HOT_COLORS[i], true, 'ABCDEFGH'[i]));
   g.fillStyle = '#ff3b30'; g.fillRect(W / 2 - s, 0, 2 * s, H);
 }
@@ -938,7 +957,7 @@ function buildOverview(d) {
   const img = document.createElement('canvas'); img.width = W; img.height = H;
   const g = img.getContext('2d');
   const n = a.low.length, per = n / W, inv = 1 / a.peak;
-  for (const [arr, col, sc] of [[a.low, '#2c6dff', 1], [a.mid, '#ffa53a', 0.8], [a.high, '#ffffff', 0.5]]) {
+  for (const [arr, col, sc] of [[a.low, '#2c6dff', 1], [a.mid, '#9fb4cc', 0.8], [a.high, '#ffffff', 0.5]]) {
     g.fillStyle = col; g.beginPath();
     for (let x = 0; x < W; x++) {
       let m = 0; const e = Math.min(n, Math.floor((x + 1) * per));
@@ -959,10 +978,10 @@ function drawOverview(d) {
   g.drawImage(UI.ovImg[d], 0, 0);
   const dur = D.track.duration, x = (D.pos() / dur) * W;
   g.fillStyle = 'rgba(0,0,0,.5)'; g.fillRect(0, 0, x, H);
-  if (D.loop.set) { g.fillStyle = 'rgba(242,132,29,.5)'; g.fillRect((D.loop.in / dur) * W, 0, Math.max(2, ((D.loop.out - D.loop.in) / dur) * W), H); }
+  if (D.loop.set) { g.fillStyle = 'rgba(143,168,194,.5)'; g.fillRect((D.loop.in / dur) * W, 0, Math.max(2, ((D.loop.out - D.loop.in) / dur) * W), H); }
   D.hot.forEach((t, i) => { if (t != null) { g.fillStyle = HOT_COLORS[i]; g.fillRect((t / dur) * W - 1, 0, 3, H * 0.4); } });
   D.mem.forEach((t) => { g.fillStyle = '#ff3b30'; g.fillRect((t / dur) * W - 1, H * 0.6, 3, H * 0.4); });
-  g.fillStyle = '#ff9b3d'; g.fillRect((D.cue / dur) * W - 1, H * 0.7, 3, H * 0.3);
+  g.fillStyle = '#b4c7db'; g.fillRect((D.cue / dur) * W - 1, H * 0.7, 3, H * 0.3);
   g.fillStyle = '#ff3b30'; g.fillRect(x - 1, 0, 2, H);
 }
 
